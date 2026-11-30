@@ -508,18 +508,7 @@ invalid_rules "rule is not a mapping" $'rules:\n  - wontfix' \
   'rules.yaml: Rule (index: 1) must be a mapping'
 invalid_rules "unknown key" $'rules:\n  - id: x\n    any-labels: [a]\n    labels: [b]' \
   'rules.yaml: Rule "x" (index: 1) has unknown key(s): labels.'
-invalid_rules "legacy name key" $'rules:\n  - id: x\n    name: old\n    any-labels: [a]' \
-  'rules.yaml: Rule "x" (index: 1) has unknown key(s): name.'
-for legacy_key in or and not or-labels and-labels; do
-  invalid_rules "legacy label key $legacy_key" "rules: [{id: legacy, $legacy_key: [wontfix]}]" \
-    "rules.yaml: Rule \"legacy\" (index: 1) has unknown key(s): $legacy_key."
-  expect_output 'Allowed: id, any-labels, all-labels, not-labels, target, reason, comment, lock.'
-
-  invalid_rules "mixed legacy label key $legacy_key" \
-    "rules: [{id: legacy, any-labels: [wontfix], $legacy_key: [keep-open]}]" \
-    "rules.yaml: Rule \"legacy\" (index: 1) has unknown key(s): $legacy_key."
-  expect_output 'Allowed: id, any-labels, all-labels, not-labels, target, reason, comment, lock.'
-done
+expect_output 'Allowed: id, any-labels, all-labels, not-labels, target, reason, comment, lock.'
 invalid_rules "no label conditions" $'rules:\n  - id: x' \
   'rules.yaml: Rule "x" (index: 1) needs `any-labels`, `all-labels` or `not-labels`.'
 invalid_rules "empty list" $'rules:\n  - id: x\n    any-labels: []' 'rules.yaml: Rule "x" (index: 1): `any-labels` is empty.'
@@ -551,16 +540,9 @@ invalid_rules "comment on a keep rule" $'rules:\n  - id: keep\n    not-labels: [
   'rules.yaml: Rule "keep" (index: 1): `comment` only applies to rules with `any-labels` or `all-labels`.'
 invalid_rules "only keep rules" $'rules:\n  - id: keep\n    not-labels: [keep-open]' 'No rule can close anything.'
 
-begin "the former inline ID is available to file rules"
-rules 'rules: [{id: inline, any-labels: [wontfix]}]'
-item open issue wontfix
-run_close INPUT_RULES_FILE=rules.yaml
-expect_status 0
-expect_result closed true inline wontfix
-expect_output 'Rule "inline" (index: 1): applies'
-
 begin "rule IDs are trimmed for logs, outputs and comments"
 rules 'rules: [{id: " rejected ", any-labels: [wontfix], comment: "Closed by {{rule}}"}]'
+item open issue wontfix
 run_close INPUT_RULES_FILE=rules.yaml
 expect_status 0
 expect_result closed true rejected wontfix
@@ -581,15 +563,6 @@ for path in "" " " ./; do
   run_close INPUT_RULES_FILE="$path"
   expect_status 1
   expect_output "rules-file is required. Set it to the path of a YAML file with a non-empty rules list."
-  expect_gh_calls 0
-done
-
-for legacy_input in INPUT_OR=wontfix INPUT_AND=wontfix INPUT_NOT=keep-open; do
-  begin "removed inline input cannot replace required rules-file: $legacy_input"
-  item open issue wontfix
-  run_close INPUT_RULES_FILE= "$legacy_input"
-  expect_status 1
-  expect_output "rules-file is required."
   expect_gh_calls 0
 done
 

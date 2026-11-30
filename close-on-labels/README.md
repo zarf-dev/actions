@@ -84,17 +84,6 @@ the rule by ID and file index when available.
 
 Label lists are YAML lists or comma separated strings.
 
-When updating an existing rules file, rename each `name` key to `id` and give every unnamed rule an explicit ID.
-The `name` key and generated `rule-N` IDs are no longer supported.
-
-Rename the rule keys `or`, `and` and `not` to `any-labels`, `all-labels` and `not-labels`, respectively. Their matching
-behavior is unchanged; the old keys are no longer accepted.
-
-If using the interim names, rename `or-labels` to `any-labels` and `and-labels` to `all-labels`.
-
-The `rules-file` input is required. Move any former workflow `or`, `and` and `not` inputs into a rule in that file,
-using the corresponding suffixed key, and give it an `id`.
-
 There are two kinds of rule:
 
 - **A rule with `any-labels` or `all-labels`** closes the item when every list it sets is satisfied. A `not-labels` in
