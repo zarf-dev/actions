@@ -26,13 +26,13 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
-      detected: ${{ steps.guard.outputs.detected }}
+      max-severity: ${{ steps.guard.outputs.max-severity }}
     steps:
-      # Checks out the default branch explicitly: review events would otherwise check out the PR merge commit.
-      - name: Checkout action from default branch
+      # Use the base revision for pull_request_target and the default branch for other events, including fork reviews.
+      - name: Checkout trusted action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: invisible-ai-injection-guard
 
@@ -44,11 +44,11 @@ jobs:
             - dependabot[bot]
 
   # Labels added with GITHUB_TOKEN do not trigger "labeled" events, so closing runs here rather than in
-  # close-on-labels.yaml. Only flagged descriptions close the item: otherwise anyone who can comment could close it.
+  # close-on-labels.yaml. Only high-severity findings in the item's title or description can close it.
   close:
     needs: scan
     if: >-
-      needs.scan.outputs.detected == 'true' &&
+      needs.scan.outputs.max-severity == 'high' &&
       (github.event_name == 'issues' || github.event_name == 'pull_request_target')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -57,16 +57,18 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - name: Checkout action from default branch
+      # On pull_request_target, use the base revision for both the action and its rules.
+      - name: Checkout trusted action and rules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: close-on-labels
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            close-on-labels/
+            .github/invisible-ai-injection-guard-close-rules.yaml
 
       - name: Close flagged item
         uses: ./close-on-labels
         with:
-          or: suspicious-hidden-content
-          number: ${{ github.event.issue.number || github.event.pull_request.number }}
-          comment: "Closing because this was labeled {{matched}}."
+          rules-file: .github/invisible-ai-injection-guard-close-rules.yaml

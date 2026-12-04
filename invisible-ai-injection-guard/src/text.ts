@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026-Present The Zarf Authors
 
+import { parse, postprocess, preprocess } from 'micromark'
+import { gfm } from 'micromark-extension-gfm'
+
 /** Formats a code point as `U+XXXX`. */
 export function codePointLabel(cp: number): string {
   return `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`
@@ -65,61 +68,28 @@ export function normalizeSnippet(text: string): string {
   return text.replace(/\s+/gu, ' ').trim().toLowerCase()
 }
 
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/
+const MARKDOWN_EXTENSIONS = [gfm()]
+const CODE_TOKENS = new Set(['codeFenced', 'codeIndented', 'codeText'])
 
 /**
- * Returns a copy of `text` of identical length in which fenced code blocks and
- * inline code spans are replaced by spaces (newlines are kept). Markup inside code
- * renders literally, so it is visible and must not be reported as hidden.
+ * Masks visible Markdown code while preserving line breaks and UTF-16 offsets.
+ * The parser keeps literal backticks in HTML and reference definitions out of code spans.
  */
 export function maskCode(text: string): string {
-  const lines = text.split('\n')
-  const out: string[] = []
-  let fence: { char: string; length: number } | undefined
-  let paragraph: string[] = []
+  const chunks = preprocess()(text, undefined, true)
+  const events = postprocess(parse({ extensions: MARKDOWN_EXTENSIONS }).document().write(chunks))
+  // micromark removes a leading byte-order mark before calculating offsets.
+  const offset = text.startsWith('\uFEFF') ? 1 : 0
+  const parts: string[] = []
+  let previousEnd = 0
 
-  const flushParagraph = (): void => {
-    if (paragraph.length > 0) {
-      out.push(...maskInlineCode(paragraph.join('\n')).split('\n'))
-      paragraph = []
-    }
+  for (const [event, token] of events) {
+    if (event !== 'enter' || !CODE_TOKENS.has(token.type)) continue
+    const start = token.start.offset + offset
+    const end = token.end.offset + offset
+    parts.push(text.slice(previousEnd, start), text.slice(start, end).replace(/[^\r\n]/g, ' '))
+    previousEnd = end
   }
-
-  for (const line of lines) {
-    if (fence) {
-      out.push(blank(line))
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)
-      if (close?.[1] && close[1][0] === fence.char && close[1].length >= fence.length) {
-        fence = undefined
-      }
-      continue
-    }
-    const open = FENCE_OPEN.exec(line)
-    if (open?.[1]) {
-      const marker = open[1]
-      // A backtick fence's info string may not contain backticks.
-      if (marker[0] !== '`' || !line.slice(open[0].length).includes('`')) {
-        flushParagraph()
-        fence = { char: marker[0] ?? '`', length: marker.length }
-        out.push(blank(line))
-        continue
-      }
-    }
-    if (line.trim() === '') {
-      flushParagraph()
-      out.push(line)
-    } else {
-      paragraph.push(line)
-    }
-  }
-  flushParagraph()
-  return out.join('\n')
-}
-
-function maskInlineCode(block: string): string {
-  return block.replace(/(`+)(?!`)([\s\S]*?[^`])\1(?!`)/gu, (match) => blank(match))
-}
-
-function blank(text: string): string {
-  return text.replace(/[^\n]/gu, (ch) => ' '.repeat(ch.length))
+  parts.push(text.slice(previousEnd))
+  return parts.join('')
 }

@@ -74,20 +74,35 @@ describe('run', () => {
     const { core } = fakeCore(TOKEN)
     const { octokit, rest, state } = fakeOctokit({
       comments: [
-        { id: 1, body: `${REPORT_MARKER} spoofed`, user: { login: 'mallory', type: 'User' } },
-        { id: 2, body: `${REPORT_MARKER} old`, user: { login: 'github-actions[bot]', type: 'Bot' } }
+        { id: 1, body: `${REPORT_MARKER}\n\nUser comment`, user: { login: 'someone', type: 'User' } },
+        { id: 2, body: `${REPORT_MARKER}\n\nOld report`, user: { login: 'github-actions[bot]', type: 'Bot' } },
+        { id: 3, body: `${REPORT_MARKER}\n\nAnother app's comment`, user: { login: 'other[bot]', type: 'Bot' } },
+        { id: 4, body: `Example marker\n${REPORT_MARKER}`, user: { login: 'github-actions[bot]', type: 'Bot' } }
       ]
     })
     await run(deps(issueEvent(MALICIOUS), core, octokit))
     expect(rest.issues.createComment).not.toHaveBeenCalled()
     expect(rest.issues.updateComment).toHaveBeenCalledWith(expect.objectContaining({ comment_id: 2 }))
-    expect(state.comments[0]?.body).toContain('spoofed')
+    expect(state.comments[2]?.body).toContain("Another app's comment")
+    expect(state.comments[3]?.body).toContain('Example marker')
+  })
+
+  it('updates reports from the configured account when a custom token is used', async () => {
+    const { core } = fakeCore({ ...TOKEN, 'report-author': 'Guard-App[bot]' })
+    const { octokit, rest } = fakeOctokit({
+      comments: [
+        { id: 1, body: `${REPORT_MARKER}\n\nOld report`, user: { login: 'guard-app[bot]', type: 'Bot' } },
+        { id: 2, body: `${REPORT_MARKER}\n\nOther report`, user: { login: 'github-actions[bot]', type: 'Bot' } }
+      ]
+    })
+    await run(deps(issueEvent(MALICIOUS), core, octokit))
+    expect(rest.issues.updateComment).toHaveBeenCalledWith(expect.objectContaining({ comment_id: 1 }))
   })
 
   it('removes the label and resolves the comment once the content is clean', async () => {
     const { core, outputs } = fakeCore(TOKEN)
     const { octokit, rest, state } = fakeOctokit({
-      comments: [{ id: 2, body: `${REPORT_MARKER} old`, user: { login: 'github-actions[bot]', type: 'Bot' } }]
+      comments: [{ id: 2, body: `${REPORT_MARKER}\n\nOld report`, user: { login: 'github-actions[bot]', type: 'Bot' } }]
     })
     const event = issueEvent('All clear now.', { labels: [{ name: 'suspicious-hidden-content' }] }, 'edited')
     await run(deps(event, core, octokit))
@@ -218,16 +233,17 @@ describe('run', () => {
     expect(mock.summary.write).toHaveBeenCalledTimes(2)
   })
 
-  it('omits evidence from the comment when show-evidence is false', async () => {
-    const { core } = fakeCore({ ...TOKEN, 'show-evidence': 'false' })
+  it('omits evidence from the report by default and keeps the diagnostic', async () => {
+    const { core } = fakeCore({ ...TOKEN, 'min-severity': 'low' })
     const { octokit, state } = fakeOctokit()
-    await run(deps(issueEvent(MALICIOUS), core, octokit))
-    expect(state.comments[0]?.body).not.toContain('GITHUB_TOKEN')
+    await run(deps(issueEvent('<!-- Internal annotation -->'), core, octokit))
+    expect(state.comments[0]?.body).toContain('html-comment')
+    expect(state.comments[0]?.body).not.toContain('Internal annotation')
   })
 
-  it('never republishes hidden Unicode verbatim in the comment', async () => {
+  it('shows escaped evidence in the report when explicitly enabled', async () => {
     const smuggled = String.fromCodePoint(...Array.from('do evil').map((c) => 0xe0000 + (c.codePointAt(0) ?? 0)))
-    const { core } = fakeCore(TOKEN)
+    const { core } = fakeCore({ ...TOKEN, 'show-evidence': 'true' })
     const { octokit, state } = fakeOctokit()
     await run(deps(issueEvent(`Hi${smuggled}`), core, octokit))
     const body = state.comments[0]?.body ?? ''

@@ -20,7 +20,9 @@
   },
   "dependencies": {
     "@actions/core": "^3.0.1",
-    "@actions/github": "^9.1.1"
+    "@actions/github": "^9.1.1",
+    "micromark": "^4.0.3",
+    "micromark-extension-gfm": "^3.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -20,10 +20,10 @@ export interface Case {
 
 /**
  * Splits an example file into its `key: value` front matter and Markdown body.
- * Front matter is delimited by `---` lines; values are plain strings.
+ * Front matter is delimited by `---` lines and can be followed by one separator blank line.
  */
 export function parseCase(name: string, source: string): Case {
-  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/u.exec(source)
+  const match = /^---\n([\s\S]*?)\n---(?:\n{1,2}|$)([\s\S]*)$/u.exec(source)
   if (!match) throw new Error(`${name}: missing front matter`)
   const meta: Record<string, string> = {}
   for (const line of (match[1] ?? '').split('\n')) {

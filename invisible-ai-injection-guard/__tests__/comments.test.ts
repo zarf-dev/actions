@@ -72,11 +72,35 @@ describe('resolveTarget for comments', () => {
   })
 
   it("skips this action's own report comments", () => {
-    const event = commentEvent(`${reportMarker({ type: 'description' })} report`, {
+    const event = commentEvent(`${reportMarker({ type: 'description' })}\r\n\r\nReport`, {
       user: { login: 'github-actions[bot]', type: 'Bot' }
     })
     const result = resolveTarget(event)
     expect('skip' in result && result.skip).toContain('report comment')
+  })
+
+  it.each([
+    [`${REPORT_MARKER}\n\nReport`, 'another-app[bot]'],
+    [`Example report marker\n${REPORT_MARKER}`, 'github-actions[bot]'],
+    [`${REPORT_MARKER} describes the format`, 'github-actions[bot]']
+  ])('scans comments that are not their own reports', (body, login) => {
+    expect(resolveTarget(commentEvent(body, { user: { login, type: 'Bot' } }))).toHaveProperty('target')
+  })
+
+  it('scans reports edited by a different account', () => {
+    const event = commentEvent(`${REPORT_MARKER}\n\nEdited report`, {
+      action: 'edited',
+      user: { login: 'github-actions[bot]', type: 'Bot' }
+    })
+    event.payload['sender'] = { login: 'maintainer' }
+    expect(resolveTarget(event)).toHaveProperty('target')
+  })
+
+  it('recognizes reports from the configured author', () => {
+    const event = commentEvent(`${REPORT_MARKER}\n\nReport`, {
+      user: { login: 'guard-app[bot]', type: 'Bot' }
+    })
+    expect(resolveTarget(event, 'guard-app[bot]')).toHaveProperty('skip')
   })
 
   it('uses a per-comment report marker that does not collide with the description marker', () => {
@@ -146,8 +170,8 @@ describe('run on comments', () => {
     const marker = '<!-- invisible-ai-injection-guard:report:issue_comment-555 -->'
     const { octokit, rest, state } = fakeOctokit({
       comments: [
-        { id: 1, body: `${REPORT_MARKER} description report`, user: { login: 'github-actions[bot]', type: 'Bot' } },
-        { id: 2, body: `${marker} comment report`, user: { login: 'github-actions[bot]', type: 'Bot' } }
+        { id: 1, body: `${REPORT_MARKER}\n\ndescription report`, user: { login: 'github-actions[bot]', type: 'Bot' } },
+        { id: 2, body: `${marker}\n\ncomment report`, user: { login: 'github-actions[bot]', type: 'Bot' } }
       ]
     })
     const event = commentEvent('All fixed.', { action: 'edited' })

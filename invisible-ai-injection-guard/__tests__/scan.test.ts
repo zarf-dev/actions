@@ -23,6 +23,10 @@ describe('maskCode', () => {
   it('treats an unclosed fence as running to the end', () => {
     expect(maskCode('~~~\n<!-- hidden -->')).not.toContain('<!--')
   })
+
+  it('preserves UTF-16 offsets and CRLF with a leading byte-order mark', () => {
+    expect(maskCode('\uFEFF`😀\r\nx` note')).toBe('\uFEFF   \r\n   note')
+  })
 })
 
 describe('locate', () => {
@@ -91,6 +95,20 @@ describe('scan', () => {
 
   it('ignores markup inside code', () => {
     expect(scan({ body: 'Use `<!-- comment -->` syntax.\n\n```\n<div hidden>x</div>\n```' })).toEqual([])
+  })
+
+  it('preserves literal backticks in hidden markup', () => {
+    const body = ['<!-- `internal note` -->', '', '[//]: # (`editor note`)', '', '<div hidden>`draft`</div>'].join('\n')
+    expect(scan({ body }).map(({ rule, line, column }) => [rule, line, column])).toEqual([
+      ['html-comment', 1, 1],
+      ['markdown-comment', 3, 1],
+      ['hidden-html', 5, 1]
+    ])
+  })
+
+  it('ignores visible code nested in Markdown blocks', () => {
+    const body = '> ```html\n> <!-- example -->\n> ```\n\n    <!-- indented example -->'
+    expect(scan({ body })).toEqual([])
   })
 
   it('resolves locations and sorts by position', () => {

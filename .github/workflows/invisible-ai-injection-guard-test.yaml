@@ -4,11 +4,15 @@ on:
     paths:
       - "invisible-ai-injection-guard/**"
       - ".github/workflows/invisible-ai-injection-guard-test.yaml"
+      - ".github/workflows/invisible-ai-injection-guard.yaml"
+      - ".github/invisible-ai-injection-guard-close-rules.yaml"
   push:
     branches: [main]
     paths:
       - "invisible-ai-injection-guard/**"
       - ".github/workflows/invisible-ai-injection-guard-test.yaml"
+      - ".github/workflows/invisible-ai-injection-guard.yaml"
+      - ".github/invisible-ai-injection-guard-close-rules.yaml"
 
 permissions: {}
 

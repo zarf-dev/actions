@@ -1,0 +1,6 @@
+rules:
+  - id: hidden-content
+    any-labels: [suspicious-hidden-content]
+    comment: >-
+      Closing because the hidden content scan found a high-severity finding.
+      After editing the title or description to remove the hidden content, ask a maintainer to reopen this item.

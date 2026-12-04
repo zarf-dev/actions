@@ -1,5 +1,5 @@
 ---
-# The action's own report comments are skipped even though they quote findings.
+# The action's own report comments start with the exact report marker.
 event: issue_comment
 author: github-actions[bot]
 author-type: Bot

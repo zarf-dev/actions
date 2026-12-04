@@ -15,6 +15,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getOctokit } from '@actions/github'
 import type { Target, Subject } from './src/github.js'
+import { authoredReportMarker } from './src/github.js'
 import { buildReportComment, formatLocation } from './src/report.js'
 import { markersFor, NO_MARKERS } from './src/bots.js'
 import { DEFAULT_SCAN_OPTIONS, scan } from './src/scan.js'
@@ -112,7 +113,7 @@ function check(item: Item, text: Text, labeled: { done: boolean }): Result | und
     authorAssociation: text.association,
     labels: item.labels
   }
-  const report = buildReportComment(target, findings, { showEvidence: true, actions: [...actions] })
+  const report = buildReportComment(target, findings, { showEvidence: false, actions: [...actions] })
   actions.push('posted report comment')
   return { text, findings, actions, report }
 }
@@ -126,7 +127,7 @@ async function commentsOf(item: Item): Promise<Text[]> {
   })
   for (const c of issueComments) {
     // Skip the action's own reports, as the action does.
-    if (c.user?.type === 'Bot' && (c.body ?? '').includes('<!-- invisible-ai-injection-guard:report')) continue
+    if (authoredReportMarker(c.body, c.user?.login)) continue
     texts.push({
       subject: { type: 'comment', kind: 'issue_comment', id: c.id, nodeId: c.node_id, url: c.html_url },
       title: '',
@@ -214,15 +215,17 @@ function render(kind: Item['kind']): string {
     `Scanned ${all.length} ${name.toLowerCase()} (state: ${state}, comments: ${withComments ? 'yes' : 'no'}, ` +
       `min severity: ${minSeverity}). **${flagged.length} would be flagged.**`,
     '',
-    'Nothing was written to GitHub. Closing is not simulated: in the zarf-dev/actions workflow, a flagged ' +
-      'description (not a comment) would also close the item.',
+    'This run is read-only. The zarf-dev/actions workflow closes items when it finds high-severity hidden ' +
+      'content in the title or description.',
     ''
   ]
   if (flagged.length > 0) {
     out.push('| Item | State | Max severity | Flagged texts | Would close |', '| --- | --- | --- | --- | --- |')
     for (const i of flagged) {
       const max = maxSeverity(i.results.flatMap((r) => r.findings)) ?? ''
-      const closes = i.state === 'open' && i.results.some((r) => r.text.subject.type === 'description')
+      const closes =
+        i.state === 'open' &&
+        i.results.some((r) => r.text.subject.type === 'description' && maxSeverity(r.findings) === 'high')
       out.push(
         `| [#${i.number}](${i.url}) ${cell(i.title)} | ${i.state} | ${max} | ${i.results.length} | ${closes ? 'yes' : ''} |`
       )

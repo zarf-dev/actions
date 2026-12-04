@@ -29,9 +29,12 @@ inputs:
   comment:
     description: Post a comment that lists the findings. The comment is updated in place on later edits.
     default: 'true'
+  report-author:
+    description: GitHub login that posts the reports. Set this to the account used by a custom token.
+    default: github-actions[bot]
   show-evidence:
     description: Include short, escaped excerpts of the hidden content in the comment.
-    default: 'true'
+    default: 'false'
   remove-label-when-clean:
     description: Remove the label when a later edit no longer contains hidden content.
     default: 'true'

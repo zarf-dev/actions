@@ -32,9 +32,8 @@ export interface ReportOptions {
 }
 
 /**
- * Builds the comment posted on the issue or pull request. Findings are described by code
- * point and location; evidence is escaped and truncated so the hidden payload itself is
- * never re-published in a form that a model would follow.
+ * Builds the comment posted on the issue or pull request. Opt-in evidence may
+ * contain readable untrusted text even after escaping and truncation.
  */
 export function buildReportComment(target: Target, findings: Finding[], options: ReportOptions): string {
   const lines = [

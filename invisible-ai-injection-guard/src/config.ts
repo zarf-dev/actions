@@ -3,6 +3,7 @@
 
 import type { Severity } from './types.js'
 import { KNOWN_BOTS } from './bots.js'
+import { DEFAULT_REPORT_AUTHOR } from './github.js'
 import { SEVERITIES } from './types.js'
 
 export interface Config {
@@ -14,6 +15,7 @@ export interface Config {
   hideComment: boolean
   hideCommentReason: string
   comment: boolean
+  reportAuthor: string
   showEvidence: boolean
   removeLabelWhenClean: boolean
   minSeverity: Severity
@@ -87,6 +89,11 @@ export function readConfig(io: InputReader): Config {
   const token = io.getInput('token').trim()
   if (token === '') throw new ConfigError('Input "token" is required.')
 
+  const reportAuthor = str('report-author', DEFAULT_REPORT_AUTHOR).toLowerCase()
+  if (!/^[a-z0-9_-]+(?:\[bot\])?$/u.test(reportAuthor)) {
+    throw new ConfigError('Input "report-author" must be a GitHub login, such as "github-actions[bot]".')
+  }
+
   const minSeverity = str('min-severity', 'medium').toLowerCase()
   if (!SEVERITIES.includes(minSeverity as Severity)) {
     throw new ConfigError(`Input "min-severity" must be one of ${SEVERITIES.join(', ')}, got "${minSeverity}".`)
@@ -133,7 +140,8 @@ export function readConfig(io: InputReader): Config {
     hideComment: bool('hide-comment', true),
     hideCommentReason,
     comment: bool('comment', true),
-    showEvidence: bool('show-evidence', true),
+    reportAuthor,
+    showEvidence: bool('show-evidence', false),
     removeLabelWhenClean: bool('remove-label-when-clean', true),
     minSeverity: minSeverity as Severity,
     ignoreTemplateComments: bool('ignore-template-comments', true),

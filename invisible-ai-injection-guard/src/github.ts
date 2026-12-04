@@ -7,6 +7,9 @@ import { statusOf } from './templates.js'
 export type Octokit = ReturnType<typeof getOctokit>
 
 export const REPORT_MARKER = '<!-- invisible-ai-injection-guard:report -->'
+export const DEFAULT_REPORT_AUTHOR = 'github-actions[bot]'
+const COMMENT_REPORT_MARKER =
+  /^<!-- invisible-ai-injection-guard:report:(?:issue_comment|review_comment|review)-\d+ -->$/u
 
 export type CommentKind = 'issue_comment' | 'review_comment' | 'review'
 
@@ -86,8 +89,21 @@ export function reportMarker(subject: Subject): string {
     : `<!-- invisible-ai-injection-guard:report:${subject.kind}-${subject.id} -->`
 }
 
+/** Reads a complete report marker from the first line of a comment by the expected account. */
+export function authoredReportMarker(
+  body: string | null | undefined,
+  login: string | undefined,
+  reportAuthor = DEFAULT_REPORT_AUTHOR
+): string | undefined {
+  if (login?.toLowerCase() !== reportAuthor) return undefined
+  const firstLine = body?.split(/\r?\n/u, 1)[0]
+  if (firstLine === REPORT_MARKER || (firstLine !== undefined && COMMENT_REPORT_MARKER.test(firstLine)))
+    return firstLine
+  return undefined
+}
+
 /** Builds the scan target from the triggering event, or explains why it is skipped or cannot be scanned. */
-export function resolveTarget(context: EventContext): ResolveResult {
+export function resolveTarget(context: EventContext, reportAuthor = DEFAULT_REPORT_AUTHOR): ResolveResult {
   const { eventName, payload } = context
   const spec = EVENTS[eventName]
   if (!spec) {
@@ -96,6 +112,7 @@ export function resolveTarget(context: EventContext): ResolveResult {
     }
   }
   const action = str(payload, 'action')
+  const sender = str(obj(payload['sender']) ?? {}, 'login')
   if (!spec.actions.has(action)) {
     return { skip: `Event action "${action}" does not add or change text; nothing to scan.` }
   }
@@ -131,8 +148,12 @@ export function resolveTarget(context: EventContext): ResolveResult {
       nodeId: str(comment, 'node_id'),
       url: str(comment, 'html_url')
     }
-    const user = obj(comment['user']) ?? {}
-    if (str(user, 'type') === 'Bot' && str(comment, 'body').includes('<!-- invisible-ai-injection-guard:report')) {
+    const login = str(obj(comment['user']) ?? {}, 'login')
+    if (
+      subject.kind === 'issue_comment' &&
+      (action !== 'edited' || sender.toLowerCase() === reportAuthor) &&
+      authoredReportMarker(str(comment, 'body'), login, reportAuthor)
+    ) {
       return { skip: 'Skipping a report comment written by this action.' }
     }
   }
@@ -146,7 +167,7 @@ export function resolveTarget(context: EventContext): ResolveResult {
       body: str(source, 'body'),
       author: str(user, 'login'),
       authorType: str(user, 'type'),
-      sender: str(obj(payload['sender']) ?? {}, 'login'),
+      sender,
       authorAssociation: str(source, 'author_association')
     }
   }
@@ -183,8 +204,12 @@ export async function removeLabel(octokit: Octokit, target: Target, name: string
   }
 }
 
-/** Finds the report comment previously written by this action (authored by a bot account). */
-export async function findReportComment(octokit: Octokit, target: Target): Promise<number | undefined> {
+/** Finds the previous report comment for this subject from the account configured to post reports. */
+export async function findReportComment(
+  octokit: Octokit,
+  target: Target,
+  reportAuthor: string
+): Promise<number | undefined> {
   const marker = reportMarker(target.subject)
   const comments = await octokit.paginate(octokit.rest.issues.listComments, {
     owner: target.owner,
@@ -192,17 +217,18 @@ export async function findReportComment(octokit: Octokit, target: Target): Promi
     issue_number: target.number,
     per_page: 100
   })
-  const ours = comments.filter((c) => c.body?.includes(marker) && c.user?.type === 'Bot')
+  const ours = comments.filter((c) => authoredReportMarker(c.body, c.user?.login, reportAuthor) === marker)
   return ours.at(-1)?.id
 }
 
 export async function upsertReportComment(
   octokit: Octokit,
   target: Target,
-  body: string
+  body: string,
+  reportAuthor: string
 ): Promise<'created' | 'updated'> {
   const { owner, repo } = target
-  const existing = await findReportComment(octokit, target)
+  const existing = await findReportComment(octokit, target, reportAuthor)
   if (existing !== undefined) {
     await octokit.rest.issues.updateComment({ owner, repo, comment_id: existing, body })
     return 'updated'

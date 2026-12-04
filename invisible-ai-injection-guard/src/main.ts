@@ -56,7 +56,7 @@ async function execute(deps: Dependencies): Promise<RunResult | undefined> {
   const { core: io, context } = deps
   const config = readConfig(io)
 
-  const resolved = resolveTarget(context)
+  const resolved = resolveTarget(context, config.reportAuthor)
   if ('error' in resolved) {
     setOutputs(io, [])
     io.setFailed(resolved.error)
@@ -147,7 +147,7 @@ async function execute(deps: Dependencies): Promise<RunResult | undefined> {
     if (config.comment) {
       await attempt('post the report comment', async () => {
         const body = buildReportComment(target, findings, { showEvidence: config.showEvidence, actions })
-        const result = await upsertReportComment(octokit, target, body)
+        const result = await upsertReportComment(octokit, target, body, config.reportAuthor)
         return `${result} report comment`
       })
     }
@@ -160,7 +160,7 @@ async function execute(deps: Dependencies): Promise<RunResult | undefined> {
     }
     if (config.comment) {
       await attempt('update the report comment', async () => {
-        const existing = await findReportComment(octokit, target)
+        const existing = await findReportComment(octokit, target, config.reportAuthor)
         if (existing === undefined) return undefined
         await octokit.rest.issues.updateComment({
           owner: target.owner,

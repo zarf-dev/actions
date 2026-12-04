@@ -18,7 +18,8 @@ describe('readConfig', () => {
       hideComment: true,
       hideCommentReason: 'SPAM',
       comment: true,
-      showEvidence: true,
+      reportAuthor: 'github-actions[bot]',
+      showEvidence: false,
       removeLabelWhenClean: true,
       minSeverity: 'medium',
       ignoreTemplateComments: true,
@@ -80,6 +81,7 @@ describe('readConfig', () => {
     [{ 'max-blank-lines': '-1' }, /max-blank-lines/u],
     [{ 'exempt-author-associations': 'ADMIN' }, /ADMIN/u],
     [{ 'hide-comment-reason': 'rude' }, /hide-comment-reason/u],
+    [{ 'report-author': 'an account' }, /report-author/u],
     [{ 'trusted-bots': 'evil[bot]' }, /trusted-bots.*dependabot\[bot\]/u]
   ])('rejects invalid input %j', (inputs, message) => {
     const token = 'token' in inputs || Object.keys(inputs).length === 0 ? {} : { token: 't' }

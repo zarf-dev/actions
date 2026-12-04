@@ -142,16 +142,17 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
-      detected: ${{ steps.guard.outputs.detected }}
+      max-severity: ${{ steps.guard.outputs.max-severity }}
     steps:
       - id: guard
         uses: zarf-dev/actions/invisible-ai-injection-guard@<commit-sha>
 
   close:
     needs: scan
-    # Close only when the description is flagged, not when a comment is: otherwise anyone who can comment could
-    # close any open item.
-    if: needs.scan.outputs.detected == 'true' && (github.event_name == 'issues' || github.event_name == 'pull_request_target')
+    # Findings in comments can be reported and labeled. Only high-severity findings in titles or descriptions close items.
+    if: >-
+      needs.scan.outputs.max-severity == 'high' &&
+      (github.event_name == 'issues' || github.event_name == 'pull_request_target')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -160,13 +161,21 @@ jobs:
     steps:
       - uses: zarf-dev/actions/close-on-labels@<commit-sha>
         with:
-          or: suspicious-hidden-content
-          number: ${{ github.event.issue.number || github.event.pull_request.number }}
-          comment: 'Closing because this was labeled {{matched}}.'
+          rules-file: .github/invisible-ai-injection-guard-close-rules.yaml
 ```
 
-close-on-labels reads the labels from the API when it runs, so it closes the item only if the label was actually
-applied.
+Add the rules file on the base branch. The close job checks the severity, then `close-on-labels` verifies that the
+label is present before closing.
+
+```yaml
+# .github/invisible-ai-injection-guard-close-rules.yaml
+rules:
+  - id: hidden-content
+    any-labels: [suspicious-hidden-content]
+    comment: >-
+      Closing because the hidden content scan found a high-severity finding.
+      After editing the title or description to remove the hidden content, ask a maintainer to reopen this item.
+```
 
 GitHub has no token permission that allows labeling but not closing: `issues: write` and `pull-requests: write`
 cover both. Removing closing from the action means it has no code path that closes anything, but the token you give
@@ -209,7 +218,8 @@ jobs:
 | `hide-comment`               | `true`                                       | Hide (minimize) comments that contain hidden content.                                                             |
 | `hide-comment-reason`        | `spam`                                       | Reason shown on hidden comments: `spam`, `abuse`, `off-topic`, `outdated`, `duplicate` or `resolved`.             |
 | `comment`                    | `true`                                       | Post (and keep updated) a comment that lists the findings.                                                        |
-| `show-evidence`              | `true`                                       | Include short, escaped excerpts of the hidden content in the comment.                                             |
+| `report-author`              | `github-actions[bot]`                        | GitHub login of the account that posts reports. Set this to the account used by a custom token.                   |
+| `show-evidence`              | `false`                                      | Include short, escaped excerpts of the hidden content in the report comment.                                      |
 | `remove-label-when-clean`    | `true`                                       | Remove the label after a clean edit.                                                                              |
 | `min-severity`               | `medium`                                     | Lowest severity that triggers actions: `low`, `medium` or `high`.                                                 |
 | `ignore-template-comments`   | `true`                                       | Ignore comments that also appear in the repository's (or the owner's `.github` repository's) issue/PR templates.  |
@@ -237,9 +247,10 @@ Findings are also written as workflow annotations and to the job summary.
   read-only token, so labeling and commenting fail. This action never checks out or runs code from the
   pull request, so it is safe to run under `pull_request_target`. Do not add a step that checks out the pull
   request's head in the same job.
-- **Evidence is never echoed verbatim.** The report comment describes findings by rule, code point and location.
-  Excerpts are escaped (invisible characters are shown as `\u{…}`) and truncated, so the comment cannot itself
-  smuggle the payload. Set `show-evidence: false` to omit excerpts entirely.
+- **Reports omit excerpts by default.** They show the rule, severity, location and diagnostic details.
+  With `show-evidence: true`, excerpts are escaped and truncated, and can still contain readable instructions.
+- **Report ownership is checked.** A prior report must come from the `report-author` account and start with the
+  complete marker for that report. If you supply a custom token, configure the login it posts as.
 - **Exemptions are opt-in.** Nothing is exempt by default, because trusted accounts can be compromised and
   descriptions can be pasted from untrusted sources. An exemption only applies when the author triggered the event,
   so text edited by someone else is always scanned. Prefer `trusted-bots` over `exempt-users` for bots.
